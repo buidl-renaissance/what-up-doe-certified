@@ -1,112 +1,141 @@
+import { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import type { BlockMember } from '../lib/blockMembers';
 
-const Block = styled.section`
-  width: min(960px, 100%);
-  margin: 0 auto;
-  padding: 8px 0 28px;
-  border-top: 1px solid ${({ theme }) => theme.line};
-`;
+interface AuthUser {
+  fid?: number;
+  username?: string;
+  renaissanceUserId?: number;
+}
 
-const Title = styled.h2`
-  margin: 28px 0 0;
-  font-family: 'Oswald', sans-serif;
-  font-weight: 500;
-  font-size: clamp(1.35rem, 3vw, 1.7rem);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-align: center;
-`;
+interface AuthContext {
+  user?: AuthUser;
+}
 
-const Kicker = styled.p`
-  margin: 8px 0 0;
-  color: ${({ theme }) => theme.accent};
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-align: center;
-`;
+function readSignedInApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window as Window & {
+    __renaissanceAuthContext?: AuthContext;
+    getRenaissanceAuth?: () => AuthContext | null;
+  };
+  const user = (host.__renaissanceAuthContext || host.getRenaissanceAuth?.() || null)?.user;
+  if (!user) return false;
+  return (
+    (typeof user.fid === 'number' && user.fid !== 0) ||
+    Boolean(user.renaissanceUserId) ||
+    Boolean(user.username)
+  );
+}
 
-const Row = styled.nav`
+function useSignedInApp() {
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setSignedIn(readSignedInApp());
+    sync();
+    window.addEventListener('farcaster:context:ready', sync);
+    window.addEventListener('farcaster:context:updated', sync);
+    const interval = window.setInterval(sync, 400);
+    const stop = window.setTimeout(() => window.clearInterval(interval), 8000);
+    return () => {
+      window.removeEventListener('farcaster:context:ready', sync);
+      window.removeEventListener('farcaster:context:updated', sync);
+      window.clearInterval(interval);
+      window.clearTimeout(stop);
+    };
+  }, []);
+
+  return signedIn;
+}
+
+const Bar = styled.nav`
+  position: fixed;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 22px 28px;
-  margin-top: 18px;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: ${({ theme }) => theme.bg};
+  border-top: 1px solid ${({ theme }) => theme.accent};
+  -webkit-overflow-scrolling: touch;
 `;
 
 const Tile = styled.a`
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 112px;
+  width: 72px;
   text-decoration: none;
   color: ${({ theme }) => theme.text};
 
-  &:hover span:first-of-type {
-    transform: translateY(-2px);
-  }
-
   &:focus-visible {
     outline: 2px solid ${({ theme }) => theme.accent};
-    outline-offset: 4px;
-    border-radius: 16px;
+    outline-offset: 3px;
+    border-radius: 14px;
   }
 `;
 
 const Icon = styled.span`
   display: block;
-  width: 66px;
-  height: 66px;
-  margin-bottom: 8px;
-  border-radius: 14px;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
   border: 1px solid ${({ theme }) => theme.accent};
   overflow: hidden;
-  background: #1a1a1a;
-  transition: transform 0.15s ease;
+  background: ${({ theme }) => theme.card};
 
   img {
     display: block;
-    width: 66px;
-    height: 66px;
+    width: 52px;
+    height: 52px;
     object-fit: cover;
   }
 `;
 
 const Name = styled.span`
-  font-size: 12px;
+  margin-top: 4px;
+  max-width: 72px;
+  overflow: hidden;
+  font-size: 10px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.2;
   text-align: center;
-`;
-
-const Empty = styled.p`
-  margin: 16px 0 0;
-  text-align: center;
-  color: ${({ theme }) => theme.muted};
-  font-size: 0.95rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 `;
 
 export function BlockMembers({ members }: { members: BlockMember[] }) {
+  const signedIn = useSignedInApp();
+  const visible = members.filter((member) => member.logoUrl && member.websiteUrl && member.name);
+
+  useEffect(() => {
+    if (!signedIn || visible.length === 0) return;
+    const previous = document.body.style.paddingBottom;
+    document.body.style.paddingBottom = 'calc(92px + env(safe-area-inset-bottom, 0px))';
+    return () => {
+      document.body.style.paddingBottom = previous;
+    };
+  }, [signedIn, visible.length]);
+
+  if (!signedIn || visible.length === 0) return null;
+
   return (
-    <Block>
-      <Title>Russell Industrial Center</Title>
-      <Kicker>Block Members</Kicker>
-      {members.length === 0 ? (
-        <Empty>The member list from the Russell Industrial Center block did not load.</Empty>
-      ) : (
-        <Row aria-label="Block Members">
-          {members.map((member) => (
-            <Tile key={member.slug} href={member.websiteUrl}>
-              <Icon aria-hidden="true">
-                <img src={member.logoUrl} alt="" />
-              </Icon>
-              <Name>{member.name}</Name>
-            </Tile>
-          ))}
-        </Row>
-      )}
-    </Block>
+    <Bar aria-label="Block Members" data-russell-members="in-app">
+      {visible.map((member) => (
+        <Tile key={member.slug} href={member.websiteUrl} aria-label={member.name}>
+          <Icon>
+            <img src={member.logoUrl} alt="" width={52} height={52} />
+          </Icon>
+          <Name>{member.name}</Name>
+        </Tile>
+      ))}
+    </Bar>
   );
 }
